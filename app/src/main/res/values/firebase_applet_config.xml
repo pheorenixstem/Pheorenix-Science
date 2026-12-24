@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-physica-a8ad5b2d-efec-42cf-be68-cc704f5c19fe</string>
+    <string name="recaptcha_site_key" translatable="false">6Le-4U8uAAAAAELbnqFo-B2-Sm2jdAP_sVyUelX2</string>
+</resources>

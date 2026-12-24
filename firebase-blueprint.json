@@ -1,0 +1,111 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account profile and learning preferences scoped strictly to the owning user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this profile."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name (1-60 chars)."
+        },
+        "email": {
+          "type": "string",
+          "description": "Primary email address from Google Sign-In (private PII, owner-only read/write)."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional profile avatar URL (max 500 chars)."
+        },
+        "bio": {
+          "type": "string",
+          "description": "Optional short learner biography (max 240 chars)."
+        },
+        "institution": {
+          "type": "string",
+          "description": "Optional school, university, or self-study label (max 80 chars)."
+        },
+        "focusArea": {
+          "type": "string",
+          "enum": [
+            "GENERAL",
+            "ASTROPHYSICS",
+            "QUANTUM",
+            "RELATIVITY",
+            "THERMODYNAMICS",
+            "ELECTROMAGNETISM"
+          ],
+          "description": "Primary physics domain of interest."
+        },
+        "planTier": {
+          "type": "string",
+          "enum": ["FREE"],
+          "description": "Account tier; always FREE on client creation and immutable from client updates."
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "description": "Optional preferred language name (max 40 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "displayName", "email", "planTier", "createdAt", "updatedAt"]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "Saved physics law or cosmic phenomenon bookmarked under the user's cloud account.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this bookmark."
+        },
+        "itemId": {
+          "type": "string",
+          "description": "Catalog ID of the bookmarked physics entry or cosmic phenomenon (1-80 chars)."
+        },
+        "itemType": {
+          "type": "string",
+          "enum": ["LAW", "COSMOS"],
+          "description": "Entry category: LAW or COSMOS."
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the bookmarked item (1-120 chars)."
+        },
+        "formula": {
+          "type": "string",
+          "description": "Optional representative equation string (max 120 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Bookmark timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "itemId", "itemType", "title", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile documents isolated per authenticated owner."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/Bookmark" },
+      "description": "Per-user saved physics laws and cosmic phenomena bookmarks."
+    }
+  }
+}

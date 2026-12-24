@@ -1,0 +1,6 @@
+{
+  "name": "Physica",
+  "description": "Encyclopedia of physics laws, theories, formulas, and cosmic phenomena with instant multilingual translation, interactive 3D simulations, and a scientific equation calculator.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
