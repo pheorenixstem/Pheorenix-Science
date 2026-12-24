@@ -208,3 +208,134 @@ test("Bookmarks CRUD matches owner isolation and schema rules", async () => {
   // Owner can delete own bookmark
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("bookmarks").doc("law_newton_2").delete());
 });
+
+test("Saved calculations CRUD enforces owner isolation and schema rules", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  const validCalc = {
+    userId: ALICE_UID,
+    expression: "1 * c^2",
+    result: "8.98755179×10^16",
+    useDegrees: false,
+    title: "Rest energy of 1 kg",
+    createdAt: now,
+  };
+
+  // Unauthenticated denied
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("saved_calculations").doc("calc_1").set(validCalc)
+  );
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("saved_calculations").get());
+
+  // Valid create & list by owner
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saved_calculations").doc("calc_1").set(validCalc)
+  );
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("saved_calculations").get());
+
+  // Optional title omitted is allowed
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saved_calculations").doc("calc_2").set({
+      userId: ALICE_UID,
+      expression: "2 * pi * sqrt(1 / 9.81)",
+      result: "2.00606668",
+      useDegrees: true,
+      createdAt: now,
+    })
+  );
+
+  // Reject ghost field / @DocumentId
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saved_calculations").doc("calc_bad").set({
+      ...validCalc,
+      id: "calc_bad",
+    })
+  );
+
+  // Reject updates (immutable)
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saved_calculations").doc("calc_1").update({
+      result: "42",
+    })
+  );
+
+  // Cross-user isolation
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("saved_calculations").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("saved_calculations").doc("calc_1").delete());
+
+  // Owner delete allowed
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saved_calculations").doc("calc_1").delete()
+  );
+});
+
+test("Saved graphs CRUD enforces owner isolation, viewport bounds, and schema rules", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  const validGraph = {
+    userId: ALICE_UID,
+    title: "Wave Packet",
+    equations: ["exp(-0.15*x^2)*cos(4*x)", "exp(-0.15*x^2)"],
+    xMin: -7.0,
+    xMax: 7.0,
+    yMin: -1.6,
+    yMax: 1.6,
+    paramA: 1.5,
+    paramB: 2.0,
+    paramK: 0.25,
+    useDegrees: false,
+    createdAt: now,
+  };
+
+  // Unauthenticated denied
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("saved_graphs").doc("graph_1").set(validGraph)
+  );
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("saved_graphs").get());
+
+  // Valid create & list by owner
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saved_graphs").doc("graph_1").set(validGraph)
+  );
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("saved_graphs").get());
+
+  // Reject inverted viewport bounds
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saved_graphs").doc("graph_bad_bounds").set({
+      ...validGraph,
+      xMin: 5.0,
+      xMax: -5.0,
+    })
+  );
+
+  // Reject empty equations list
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saved_graphs").doc("graph_empty_eq").set({
+      ...validGraph,
+      equations: [],
+    })
+  );
+
+  // Reject more than 5 equations
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saved_graphs").doc("graph_too_many").set({
+      ...validGraph,
+      equations: ["x", "x^2", "sin(x)", "cos(x)", "tan(x)", "exp(x)"],
+    })
+  );
+
+  // Cross-user isolation
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("saved_graphs").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("saved_graphs").doc("graph_1").delete());
+
+  // Owner delete allowed
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("saved_graphs").doc("graph_1").delete()
+  );
+});

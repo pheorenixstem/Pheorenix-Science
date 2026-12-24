@@ -29,11 +29,13 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
@@ -68,6 +70,8 @@ import com.example.data.BookmarkItemType
 import com.example.data.LanguageOption
 import com.example.data.PhysicsFocusArea
 import com.example.data.ProfileUiState
+import com.example.data.SavedCalculation
+import com.example.data.SavedGraph
 import com.example.data.UserBookmark
 import com.example.ui.components.SelectablePill
 import com.example.ui.theme.AuroraEmerald
@@ -83,6 +87,8 @@ import java.util.Locale
 fun ProfileScreen(
     profileState: ProfileUiState,
     bookmarks: List<UserBookmark>,
+    savedCalculations: List<SavedCalculation> = emptyList(),
+    savedGraphs: List<SavedGraph> = emptyList(),
     fallbackEmail: String,
     fallbackName: String,
     fallbackPhotoUrl: String?,
@@ -94,6 +100,10 @@ fun ProfileScreen(
     onSaveProfile: (displayName: String, bio: String, institution: String, focusArea: PhysicsFocusArea) -> Unit,
     onOpenBookmark: (UserBookmark) -> Unit,
     onRemoveBookmark: (String) -> Unit,
+    onOpenSavedCalculation: (SavedCalculation) -> Unit = {},
+    onDeleteSavedCalculation: (String) -> Unit = {},
+    onOpenSavedGraph: (SavedGraph) -> Unit = {},
+    onDeleteSavedGraph: (String) -> Unit = {},
     onOpenBotCustomizer: () -> Unit,
     onOpenLanguageSheet: () -> Unit,
     onSignOut: () -> Unit,
@@ -502,6 +512,123 @@ fun ProfileScreen(
                                         contentDescription = "Remove bookmark",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Saved Cloud Equations & Graphs
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, ObservatoryOutline),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.ShowChart, contentDescription = null, tint = QuantumViolet, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = "SAVED EQUATIONS & GRAPHS (${savedCalculations.size + savedGraphs.size})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = QuantumViolet,
+                    )
+                }
+
+                if (savedCalculations.isEmpty() && savedGraphs.isEmpty()) {
+                    Text(
+                        text = "Save equations in Calc or multi-curve plots in Graph to review and reopen them anytime from the cloud.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    savedGraphs.forEach { g ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            border = BorderStroke(1.dp, QuantumViolet.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onOpenSavedGraph(g) },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(Icons.Rounded.ShowChart, contentDescription = null, tint = QuantumViolet, modifier = Modifier.size(20.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = g.title,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = g.equations.joinToString(" | "),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDeleteSavedGraph(g.id) },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete saved graph", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+
+                    savedCalculations.forEach { calc ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            border = BorderStroke(1.dp, AuroraEmerald.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onOpenSavedCalculation(calc) },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(Icons.Rounded.Calculate, contentDescription = null, tint = AuroraEmerald, modifier = Modifier.size(20.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = calc.expression,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMonoFamily),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "= ${calc.result} · ${if (calc.useDegrees) "DEG" else "RAD"}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                        color = AuroraEmerald,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDeleteSavedCalculation(calc.id) },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete saved equation", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }

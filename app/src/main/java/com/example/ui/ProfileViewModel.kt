@@ -6,6 +6,8 @@ import com.example.data.AccountRepository
 import com.example.data.BookmarkItemType
 import com.example.data.PhysicsFocusArea
 import com.example.data.ProfileUiState
+import com.example.data.SavedCalculation
+import com.example.data.SavedGraph
 import com.example.data.UserBookmark
 import com.example.data.UserProfile
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -57,6 +59,34 @@ class ProfileViewModel(
         )
 
     val bookmarks: StateFlow<List<UserBookmark>> = repository.observeBookmarks(userId)
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            emit(emptyList())
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList(),
+        )
+
+    val savedCalculations: StateFlow<List<SavedCalculation>> = repository.observeSavedCalculations(userId)
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            emit(emptyList())
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList(),
+        )
+
+    val savedGraphs: StateFlow<List<SavedGraph>> = repository.observeSavedGraphs(userId)
         .catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
                 .filterIsInstance<FirebaseFirestoreException>()
@@ -145,4 +175,64 @@ class ProfileViewModel(
 
     fun isBookmarked(itemId: String, itemType: BookmarkItemType): Boolean =
         bookmarks.value.any { it.itemId == itemId && it.itemType == itemType.name }
+
+    fun saveCalculation(
+        expression: String,
+        result: String,
+        useDegrees: Boolean,
+        title: String? = null,
+        onComplete: (Boolean) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            repository.saveCalculation(expression, result, useDegrees, title)
+                .onSuccess {
+                    _statusMessage.value = "Equation saved to cloud."
+                    onComplete(true)
+                }
+                .onFailure {
+                    _errorMessage.value = it.localizedMessage ?: "Could not save equation."
+                    onComplete(false)
+                }
+        }
+    }
+
+    fun deleteSavedCalculation(calcId: String) {
+        viewModelScope.launch {
+            repository.deleteSavedCalculation(calcId)
+                .onFailure { _errorMessage.value = it.localizedMessage ?: "Could not delete saved equation." }
+        }
+    }
+
+    fun saveGraph(
+        title: String,
+        equations: List<String>,
+        xMin: Double,
+        xMax: Double,
+        yMin: Double,
+        yMax: Double,
+        paramA: Double,
+        paramB: Double,
+        paramK: Double,
+        useDegrees: Boolean,
+        onComplete: (Boolean) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            repository.saveGraph(title, equations, xMin, xMax, yMin, yMax, paramA, paramB, paramK, useDegrees)
+                .onSuccess {
+                    _statusMessage.value = "Graph saved to cloud."
+                    onComplete(true)
+                }
+                .onFailure {
+                    _errorMessage.value = it.localizedMessage ?: "Could not save graph."
+                    onComplete(false)
+                }
+        }
+    }
+
+    fun deleteSavedGraph(graphId: String) {
+        viewModelScope.launch {
+            repository.deleteSavedGraph(graphId)
+                .onFailure { _errorMessage.value = it.localizedMessage ?: "Could not delete saved graph." }
+        }
+    }
 }

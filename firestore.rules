@@ -75,6 +75,55 @@ service cloud.firestore {
              data.createdAt <= request.time;
     }
 
+    function isValidSavedCalculation(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.expression is string &&
+             data.expression.size() >= 1 &&
+             data.expression.size() <= 300 &&
+             data.result is string &&
+             data.result.size() >= 1 &&
+             data.result.size() <= 120 &&
+             data.useDegrees is bool &&
+             (!('title' in data) || (data.title is string && data.title.size() <= 100)) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time;
+    }
+
+    function isFiniteBound(n) {
+      return (n is int || n is float) && n >= -100000 && n <= 100000;
+    }
+
+    function isValidParam(n) {
+      return (n is int || n is float) && n >= -1000 && n <= 1000;
+    }
+
+    function isValidSavedGraph(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 100 &&
+             data.equations is list &&
+             data.equations.size() >= 1 &&
+             data.equations.size() <= 5 &&
+             data.equations[0] is string &&
+             data.equations[0].size() >= 1 &&
+             data.equations[0].size() <= 200 &&
+             isFiniteBound(data.xMin) &&
+             isFiniteBound(data.xMax) &&
+             isFiniteBound(data.yMin) &&
+             isFiniteBound(data.yMax) &&
+             data.xMin < data.xMax &&
+             data.yMin < data.yMax &&
+             isValidParam(data.paramA) &&
+             isValidParam(data.paramB) &&
+             isValidParam(data.paramK) &&
+             data.useDegrees is bool &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time;
+    }
+
     // User profile documents (PII email strictly isolated to owner)
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -131,6 +180,64 @@ service cloud.firestore {
         allow update: if false;
 
         allow delete: if isOwner(userId) && isValidId(bookmarkId);
+      }
+
+      // Saved calculated equations under the user's own account
+      match /saved_calculations/{calcId} {
+        allow get: if isOwner(userId) && isValidId(calcId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(calcId) &&
+                         incoming().keys().hasAll(['userId', 'expression', 'result', 'useDegrees', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'expression', 'result', 'useDegrees', 'title', 'createdAt']) &&
+                         isValidSavedCalculation(incoming(), userId);
+
+        allow update: if false;
+
+        allow delete: if isOwner(userId) && isValidId(calcId);
+      }
+
+      // Saved plotted equation graphs under the user's own account
+      match /saved_graphs/{graphId} {
+        allow get: if isOwner(userId) && isValidId(graphId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(graphId) &&
+                         incoming().keys().hasAll([
+                           'userId',
+                           'title',
+                           'equations',
+                           'xMin',
+                           'xMax',
+                           'yMin',
+                           'yMax',
+                           'paramA',
+                           'paramB',
+                           'paramK',
+                           'useDegrees',
+                           'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'title',
+                           'equations',
+                           'xMin',
+                           'xMax',
+                           'yMin',
+                           'yMax',
+                           'paramA',
+                           'paramB',
+                           'paramK',
+                           'useDegrees',
+                           'createdAt'
+                         ]) &&
+                         isValidSavedGraph(incoming(), userId);
+
+        allow update: if false;
+
+        allow delete: if isOwner(userId) && isValidId(graphId);
       }
     }
   }

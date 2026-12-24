@@ -26,6 +26,8 @@ import com.example.data.SimType
 import com.example.data.SolvedProblemRecord
 import com.example.data.TranslationCacheEntity
 import com.example.data.TranslationUiState
+import com.example.gammabruster.GammaAttachment
+import com.example.ui.screens.graph.GraphLaunchRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -90,6 +92,9 @@ class PhysicsViewModel(application: Application) : AndroidViewModel(application)
     private val _selectedSolverId = MutableStateFlow<String?>(null)
     val selectedSolverId: StateFlow<String?> = _selectedSolverId.asStateFlow()
 
+    private val _graphLaunchRequest = MutableStateFlow<GraphLaunchRequest?>(null)
+    val graphLaunchRequest: StateFlow<GraphLaunchRequest?> = _graphLaunchRequest.asStateFlow()
+
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
@@ -135,6 +140,9 @@ class PhysicsViewModel(application: Application) : AndroidViewModel(application)
 
     private val _solvedHistory = MutableStateFlow<List<SolvedProblemRecord>>(emptyList())
     val solvedHistory: StateFlow<List<SolvedProblemRecord>> = _solvedHistory.asStateFlow()
+
+    private val _solverAttachments = MutableStateFlow<List<GammaAttachment>>(emptyList())
+    val solverAttachments: StateFlow<List<GammaAttachment>> = _solverAttachments.asStateFlow()
 
     val filteredLaws: StateFlow<List<PhysicsEntry>> = combine(
         _searchQuery,
@@ -301,6 +309,18 @@ class PhysicsViewModel(application: Application) : AndroidViewModel(application)
         _selectedSolverId.value = null
     }
 
+    fun openGraph(request: GraphLaunchRequest) {
+        _graphLaunchRequest.value = request
+        _selectedSolverId.value = null
+        _selectedPhysicsEntry.value = null
+        _selectedPhenomenon.value = null
+        _activeTab.value = AppTab.CALC
+    }
+
+    fun clearGraphLaunchRequest() {
+        _graphLaunchRequest.value = null
+    }
+
     fun toggleAngleMode() {
         viewModelScope.launch {
             prefs.setUseDegrees(!useDegrees.value)
@@ -338,13 +358,44 @@ class PhysicsViewModel(application: Application) : AndroidViewModel(application)
         _activeTab.value = AppTab.SOLVE
     }
 
+    fun addSolverAttachments(items: List<GammaAttachment>) {
+        if (items.isEmpty()) return
+        val existing = _solverAttachments.value
+        val unique = items.filter { item -> existing.none { it.id == item.id } }
+        _solverAttachments.value = (existing + unique).take(6)
+    }
+
+    fun removeSolverAttachment(id: String) {
+        _solverAttachments.value = _solverAttachments.value.filterNot { it.id == id }
+    }
+
+    fun toggleSolverAttachmentPin(id: String) {
+        _solverAttachments.value = _solverAttachments.value.map { att ->
+            if (att.id == id) att.copy(isPinned = !att.isPinned) else att
+        }
+    }
+
     fun solveComplexProblem() {
+        val attachments = _solverAttachments.value
         val question = _solverPrompt.value.trim()
-        if (question.isEmpty()) return
+        if (question.isEmpty() && attachments.isEmpty()) return
         if (!deepSeekRepo.isApiKeyConfigured()) {
             _problemSolverState.value = ProblemSolverUiState.MissingApiKey
             return
         }
+
+        val combinedProblem = if (attachments.isEmpty()) {
+            question
+        } else {
+            buildString {
+                attachments.take(5).forEach { att ->
+                    append(att.toPromptBlock())
+                    append("\n\n")
+                }
+                append(question.ifBlank { "Analyze and solve the problem contained in the attached file(s)." })
+            }
+        }
+        val historyDisplayPrompt = if (question.isNotBlank()) question else "Attached: ${attachments.joinToString { it.displayName }}"
 
         solveJob?.cancel()
         val model = _selectedDeepSeekModel.value
@@ -359,7 +410,7 @@ class PhysicsViewModel(application: Application) : AndroidViewModel(application)
         solveJob = viewModelScope.launch {
             try {
                 val (reasoning, solution) = deepSeekRepo.streamSolveProblem(
-                    problem = question,
+                    problem = combinedProblem,
                     model = model,
                     targetLanguage = language,
                     botCustomization = botCustomization.value,
@@ -378,7 +429,7 @@ class PhysicsViewModel(application: Application) : AndroidViewModel(application)
                     durationSeconds = elapsedSec,
                 )
                 val record = SolvedProblemRecord(
-                    problem = question,
+                    problem = historyDisplayPrompt,
                     modelLabel = model.label,
                     languageName = language.name,
                     reasoning = reasoning,

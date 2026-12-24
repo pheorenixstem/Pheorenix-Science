@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Button
@@ -52,8 +53,11 @@ import com.example.ui.components.FormulaPlate
 import com.example.ui.components.LanguageSelectorPill
 import com.example.ui.components.SmallTagBadge
 import com.example.ui.components.TranslationResultCard
+import com.example.ui.screens.graph.GraphLaunchRequest
+import com.example.ui.screens.graph.physicsLawGraphForId
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.ObservatoryOutline
+import com.example.ui.theme.QuantumViolet
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,6 +74,7 @@ fun PhysicsDetailScreen(
     onOpenCalcExpr: (String) -> Unit,
     onLaunchSim: (SimType) -> Unit,
     onOpenProblemSolver: (String) -> Unit,
+    onPlotGraph: (GraphLaunchRequest) -> Unit = {},
     isBookmarked: Boolean = false,
     onToggleBookmark: () -> Unit = {},
 ) {
@@ -293,6 +298,25 @@ fun PhysicsDetailScreen(
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+            }
+
+            // Plot Equation Graph button (if law maps to a plottable curve)
+            val graphPreset = physicsLawGraphForId(entry.id)
+            if (graphPreset != null) {
+                OutlinedButton(
+                    onClick = { onPlotGraph(graphPreset) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .testTag("plot_law_graph_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, QuantumViolet.copy(alpha = 0.7f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = QuantumViolet),
+                ) {
+                    Icon(Icons.Rounded.ShowChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Plot Graph (${graphPreset.expression})")
+                }
             }
 
             // Calculator & AI Deep Dive actions

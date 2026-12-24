@@ -96,6 +96,86 @@
         }
       },
       "required": ["userId", "itemId", "itemType", "title", "createdAt"]
+    },
+    "SavedCalculation": {
+      "title": "SavedCalculation",
+      "description": "Previously calculated scientific expression and result saved to the user's cloud account.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this calculation."
+        },
+        "expression": {
+          "type": "string",
+          "description": "Evaluated mathematical expression (1-300 chars)."
+        },
+        "result": {
+          "type": "string",
+          "description": "Formatted calculation result (1-120 chars)."
+        },
+        "useDegrees": {
+          "type": "boolean",
+          "description": "Whether trigonometric evaluation used degrees (true) or radians (false)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Optional user label for the calculation (max 100 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Save timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "expression", "result", "useDegrees", "createdAt"]
+    },
+    "SavedGraph": {
+      "title": "SavedGraph",
+      "description": "Plotted multi-equation graph configuration including viewport bounds and parameters saved to the user's cloud account.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this saved graph."
+        },
+        "title": {
+          "type": "string",
+          "description": "User-facing title for the saved graph (1-100 chars)."
+        },
+        "equations": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "1 to 5 plotted equation expressions."
+        },
+        "xMin": { "type": "number", "description": "Left bound of graph viewport." },
+        "xMax": { "type": "number", "description": "Right bound of graph viewport." },
+        "yMin": { "type": "number", "description": "Bottom bound of graph viewport." },
+        "yMax": { "type": "number", "description": "Top bound of graph viewport." },
+        "paramA": { "type": "number", "description": "Parameter slider value a." },
+        "paramB": { "type": "number", "description": "Parameter slider value b." },
+        "paramK": { "type": "number", "description": "Parameter slider value k." },
+        "useDegrees": { "type": "boolean", "description": "Whether graph trig evaluation used degrees." },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Save timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "equations",
+        "xMin",
+        "xMax",
+        "yMin",
+        "yMax",
+        "paramA",
+        "paramB",
+        "paramK",
+        "useDegrees",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -106,6 +186,14 @@
     "/users/{userId}/bookmarks/{bookmarkId}": {
       "schema": { "$ref": "#/entities/Bookmark" },
       "description": "Per-user saved physics laws and cosmic phenomena bookmarks."
+    },
+    "/users/{userId}/saved_calculations/{calcId}": {
+      "schema": { "$ref": "#/entities/SavedCalculation" },
+      "description": "Per-user saved scientific calculator equations and evaluated results."
+    },
+    "/users/{userId}/saved_graphs/{graphId}": {
+      "schema": { "$ref": "#/entities/SavedGraph" },
+      "description": "Per-user saved plotted equation graphs with viewport and parameter state."
     }
   }
 }

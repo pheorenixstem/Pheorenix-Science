@@ -1,9 +1,17 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -29,12 +37,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Stop
@@ -74,6 +84,12 @@ import com.example.data.LanguageOption
 import com.example.data.ProblemSolverUiState
 import com.example.data.SAMPLE_COMPLEX_PROBLEMS
 import com.example.data.SolvedProblemRecord
+import com.example.gammabruster.GammaAttachment
+import com.example.gammabruster.GammaAttachmentChipRow
+import com.example.gammabruster.GammaAttachmentPreviewDialog
+import com.example.gammabruster.GoogleDriveEmblem
+import com.example.gammabruster.OneDriveEmblem
+import com.example.gammabruster.rememberGammaAttachmentController
 import com.example.ui.components.LanguageSelectorPill
 import com.example.ui.components.SmallTagBadge
 import com.example.ui.theme.AuroraEmerald
@@ -93,6 +109,10 @@ fun ProblemSolverScreen(
     solverState: ProblemSolverUiState,
     history: List<SolvedProblemRecord>,
     botCustomization: BotCustomization = BotCustomization(),
+    attachments: List<GammaAttachment> = emptyList(),
+    onAddAttachments: (List<GammaAttachment>) -> Unit = {},
+    onRemoveAttachment: (String) -> Unit = {},
+    onToggleAttachmentPin: (String) -> Unit = {},
     onOpenCustomize: () -> Unit = {},
     onPromptChange: (String) -> Unit,
     onSelectModel: (DeepSeekModel) -> Unit,
@@ -105,7 +125,64 @@ fun ProblemSolverScreen(
 ) {
     val context = LocalContext.current
     var showReasoning by remember { mutableStateOf(true) }
+    var inspectedAttachment by remember { mutableStateOf<GammaAttachment?>(null) }
     val isStreaming = solverState is ProblemSolverUiState.Streaming
+
+    val attachmentController = rememberGammaAttachmentController(
+        accentColor = Color(0xFF38BDF8),
+        secondaryAccent = QuantumViolet,
+        onAttachmentsAdded = onAddAttachments,
+    )
+
+    val speechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotEmpty()) {
+                onPromptChange(if (prompt.isBlank()) spoken else "$prompt $spoken")
+            }
+        }
+    }
+
+    val launchSpeech = {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Dictate your problem")
+        }
+        runCatching { speechLauncher.launch(intent) }.onFailure {
+            Toast.makeText(context, "Voice dictation is unavailable on this device.", Toast.LENGTH_SHORT).show()
+        }
+        Unit
+    }
+
+    val audioPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) launchSpeech() else {
+            Toast.makeText(context, "Microphone permission is required for voice dictation.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    inspectedAttachment?.let { att ->
+        GammaAttachmentPreviewDialog(
+            attachment = att,
+            accentColor = QuantumViolet,
+            onTogglePin = {
+                onToggleAttachmentPin(att.id)
+                inspectedAttachment = att.copy(isPinned = !att.isPinned)
+            },
+            onRemove = {
+                onRemoveAttachment(att.id)
+                inspectedAttachment = null
+            },
+            onDismiss = { inspectedAttachment = null },
+        )
+    }
 
     Column(
         modifier = modifier
@@ -125,7 +202,7 @@ fun ProblemSolverScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "DEEPSEEK REASONING ENGINE",
+                    text = "GAMMA BRUSTER · DEEPSEEK ENGINE",
                     style = MaterialTheme.typography.labelMedium,
                     color = QuantumViolet,
                 )
@@ -360,16 +437,120 @@ fun ProblemSolverScreen(
                         .testTag("deepseek_prompt_input"),
                 )
 
+                // Upload sources row: Upload Files, Google Drive, OneDrive, More
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    item {
+                        Surface(
+                            onClick = attachmentController.launchDeviceFiles,
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            border = BorderStroke(1.dp, ObservatoryOutline),
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("solver_upload_files"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(Icons.Rounded.AttachFile, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(16.dp))
+                                Text("Upload Files", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
+                    item {
+                        Surface(
+                            onClick = attachmentController.launchGoogleDrive,
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            border = BorderStroke(1.dp, Color(0xFF34A853).copy(alpha = 0.5f)),
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("solver_upload_drive"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                GoogleDriveEmblem(modifier = Modifier.size(14.dp))
+                                Text("Google Drive", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
+                    item {
+                        Surface(
+                            onClick = attachmentController.launchOneDrive,
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            border = BorderStroke(1.dp, Color(0xFF0078D4).copy(alpha = 0.5f)),
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("solver_upload_onedrive"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                OneDriveEmblem(modifier = Modifier.size(16.dp))
+                                Text("OneDrive", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
+                    item {
+                        Surface(
+                            onClick = attachmentController.openSheet,
+                            shape = RoundedCornerShape(10.dp),
+                            color = QuantumViolet.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, QuantumViolet.copy(alpha = 0.45f)),
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("solver_more_sources"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                Text("More…", style = MaterialTheme.typography.labelSmall, color = QuantumViolet)
+                            }
+                        }
+                    }
+                }
+
+                GammaAttachmentChipRow(
+                    attachments = attachments,
+                    accentColor = QuantumViolet,
+                    isImporting = attachmentController.isImporting(),
+                    onInspect = { inspectedAttachment = it },
+                    onRemove = { onRemoveAttachment(it.id) },
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "Answers in ${language.nativeName}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        IconButton(
+                            onClick = {
+                                val granted = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.RECORD_AUDIO,
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (granted) launchSpeech() else audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            },
+                            modifier = Modifier.size(48.dp).testTag("solver_mic_button"),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Mic,
+                                contentDescription = "Voice dictation",
+                                tint = QuantumViolet,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Text(
+                            text = "Answers in ${language.nativeName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (isStreaming) {
                         OutlinedButton(
                             onClick = onCancel,
@@ -389,7 +570,7 @@ fun ProblemSolverScreen(
                     } else {
                         Button(
                             onClick = onSolve,
-                            enabled = prompt.isNotBlank(),
+                            enabled = prompt.isNotBlank() || attachments.isNotEmpty(),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("deepseek_solve_button"),

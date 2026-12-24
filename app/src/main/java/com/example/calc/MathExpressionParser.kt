@@ -43,8 +43,21 @@ object MathExpressionParser {
         "R" to 8.314462618,          // Ideal gas constant
     )
 
-    fun evaluate(rawExpression: String, useDegrees: Boolean = true): Double {
-        val cleaned = rawExpression
+    fun stripEquationPrefix(rawExpression: String): String {
+        val trimmed = rawExpression.trim()
+        val match = Regex("""^[a-zA-Z]\s*(\([a-zA-Z]\))?\s*=\s*(.+)$""").matchEntire(trimmed)
+        return match?.groupValues?.getOrNull(2)?.trim() ?: trimmed
+    }
+
+    fun evaluate(rawExpression: String, useDegrees: Boolean = true): Double =
+        evaluateWithVariables(rawExpression, emptyMap(), useDegrees)
+
+    fun evaluateWithVariables(
+        rawExpression: String,
+        variables: Map<String, Double>,
+        useDegrees: Boolean = true,
+    ): Double {
+        val cleaned = stripEquationPrefix(rawExpression)
             .replace("×", "*")
             .replace("·", "*")
             .replace("÷", "/")
@@ -54,7 +67,7 @@ object MathExpressionParser {
             .replace(" ", "")
             .trim()
         if (cleaned.isEmpty()) throw IllegalArgumentException("Empty expression")
-        return Parser(cleaned, useDegrees).parse()
+        return Parser(cleaned, variables, useDegrees).parse()
     }
 
     fun formatResult(value: Double): String {
@@ -76,7 +89,11 @@ object MathExpressionParser {
         }
     }
 
-    private class Parser(private val s: String, private val useDegrees: Boolean) {
+    private class Parser(
+        private val s: String,
+        private val variables: Map<String, Double>,
+        private val useDegrees: Boolean,
+    ) {
         private var pos = 0
 
         fun parse(): Double {
@@ -117,7 +134,7 @@ object MathExpressionParser {
                         x /= denom
                     }
                     eat('%') -> x %= parseFactor()
-                    // Implicit multiplication: e.g., 2pi, 2(3+4), (2)(3), 3c
+                    // Implicit multiplication: e.g., 2pi, 2x, 2(3+4), (2)(3), 3c
                     pos < s.length && (s[pos] == '(' || s[pos].isLetter() || s[pos] == 'π' || s[pos] == 'ħ') -> {
                         x *= parseFactor()
                     }
@@ -156,8 +173,11 @@ object MathExpressionParser {
             } else if (pos < s.length && (s[pos].isLetter() || s[pos] == 'π' || s[pos] == 'ħ')) {
                 while (pos < s.length && (s[pos].isLetterOrDigit() || s[pos] == 'π' || s[pos] == 'ħ')) pos++
                 val name = s.substring(start, pos)
+                val varVal = variables[name] ?: variables[name.lowercase()]
                 val constVal = constants[name] ?: constants[name.lowercase()]
-                if (constVal != null && (pos >= s.length || s[pos] != '(')) {
+                if (varVal != null && (pos >= s.length || s[pos] != '(')) {
+                    x = varVal
+                } else if (constVal != null && (pos >= s.length || s[pos] != '(')) {
                     x = constVal
                 } else {
                     val arg = if (eat('(')) {

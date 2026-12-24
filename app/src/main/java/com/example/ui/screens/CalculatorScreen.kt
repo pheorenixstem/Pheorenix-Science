@@ -20,9 +20,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -51,17 +55,26 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import com.example.calc.MathExpressionParser
 import com.example.data.FormulaSolverCatalog
 import com.example.data.FormulaSolverItem
+import com.example.data.SavedCalculation
+import com.example.data.SavedGraph
 import com.example.ui.CalcHistoryItem
 import com.example.ui.components.FormulaPlate
 import com.example.ui.components.SelectablePill
+import com.example.ui.screens.graph.EquationGraphScreen
+import com.example.ui.screens.graph.GraphLaunchRequest
+import com.example.ui.screens.graph.GraphViewport
 import com.example.ui.theme.AuroraEmerald
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.ObservatoryOutline
 import com.example.ui.theme.ObservatorySurfaceHighest
+import com.example.ui.theme.QuantumViolet
 import com.example.ui.theme.StellarAmber
+
+private enum class CalcMode { EXPRESSION, GRAPH, SOLVER }
 
 @Composable
 fun CalculatorScreen(
@@ -69,34 +82,68 @@ fun CalculatorScreen(
     useDegrees: Boolean,
     history: List<CalcHistoryItem>,
     initialSolverId: String?,
+    graphLaunchRequest: GraphLaunchRequest? = null,
+    savedCalculations: List<SavedCalculation> = emptyList(),
+    savedGraphs: List<SavedGraph> = emptyList(),
+    isGuest: Boolean = false,
     onExpressionChange: (String) -> Unit,
     onToggleDegrees: () -> Unit,
     onEvaluateCommit: (String) -> Result<String>,
     onClearHistory: () -> Unit,
     onClearInitialSolver: () -> Unit,
+    onConsumeGraphRequest: () -> Unit = {},
+    onSaveCalculation: (expression: String, result: String, useDegrees: Boolean, onDone: (Boolean) -> Unit) -> Unit = { _, _, _, d -> d(false) },
+    onDeleteSavedCalculation: (String) -> Unit = {},
+    onSaveGraph: (
+        title: String,
+        equations: List<String>,
+        viewport: GraphViewport,
+        paramA: Double,
+        paramB: Double,
+        paramK: Double,
+        useDegrees: Boolean,
+        onDone: (Boolean) -> Unit,
+    ) -> Unit = { _, _, _, _, _, _, _, d -> d(false) },
+    onDeleteSavedGraph: (String) -> Unit = {},
+    onPromptSignIn: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var solverMode by remember(initialSolverId) { mutableStateOf(initialSolverId != null) }
+    var calcMode by remember(initialSolverId, graphLaunchRequest?.id) {
+        mutableStateOf(
+            when {
+                graphLaunchRequest != null -> CalcMode.GRAPH
+                initialSolverId != null -> CalcMode.SOLVER
+                else -> CalcMode.EXPRESSION
+            }
+        )
+    }
+    var pendingGraphReq by remember { mutableStateOf<GraphLaunchRequest?>(graphLaunchRequest) }
+    var graphUseDegrees by remember { mutableStateOf(false) }
     var activeSolver by remember(initialSolverId) {
         mutableStateOf(FormulaSolverCatalog.findById(initialSolverId) ?: FormulaSolverCatalog.solvers.first())
     }
 
     LaunchedEffect(initialSolverId) {
         if (initialSolverId != null) {
-            solverMode = true
+            calcMode = CalcMode.SOLVER
             FormulaSolverCatalog.findById(initialSolverId)?.let { activeSolver = it }
             onClearInitialSolver()
         }
     }
 
+    LaunchedEffect(graphLaunchRequest?.id) {
+        if (graphLaunchRequest != null) {
+            pendingGraphReq = graphLaunchRequest
+            calcMode = CalcMode.GRAPH
+            onConsumeGraphRequest()
+        }
+    }
+
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Header + Mode toggle
+        // Header + 3-way Mode toggle
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -110,42 +157,102 @@ fun CalculatorScreen(
                 color = MaterialTheme.colorScheme.primary,
             )
             Text(
-                text = "Calculator",
+                text = when (calcMode) {
+                    CalcMode.EXPRESSION -> "Calculator"
+                    CalcMode.GRAPH -> "Equation Graph"
+                    CalcMode.SOLVER -> "Formula Solver"
+                },
                 style = MaterialTheme.typography.displayMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SelectablePill(
-                    label = "Expression",
-                    selected = !solverMode,
-                    onClick = { solverMode = false },
-                    modifier = Modifier.weight(1f),
+                    label = "Calc",
+                    selected = calcMode == CalcMode.EXPRESSION,
+                    onClick = { calcMode = CalcMode.EXPRESSION },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("calc_mode_expression"),
                 )
                 SelectablePill(
-                    label = "Formula Solver",
-                    selected = solverMode,
-                    onClick = { solverMode = true },
+                    label = "Graph",
+                    selected = calcMode == CalcMode.GRAPH,
+                    onClick = { calcMode = CalcMode.GRAPH },
+                    accentColor = QuantumViolet,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("calc_mode_graph"),
+                )
+                SelectablePill(
+                    label = "Solver",
+                    selected = calcMode == CalcMode.SOLVER,
+                    onClick = { calcMode = CalcMode.SOLVER },
                     accentColor = StellarAmber,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("calc_mode_solver"),
                 )
             }
         }
 
-        if (!solverMode) {
-            ExpressionCalculatorSection(
-                expression = expression,
-                useDegrees = useDegrees,
-                history = history,
-                onExpressionChange = onExpressionChange,
-                onToggleDegrees = onToggleDegrees,
-                onEvaluateCommit = onEvaluateCommit,
-                onClearHistory = onClearHistory,
-            )
-        } else {
-            FormulaSolverSection(
-                activeSolver = activeSolver,
-                onSelectSolver = { activeSolver = it },
-            )
+        when (calcMode) {
+            CalcMode.GRAPH -> {
+                EquationGraphScreen(
+                    useDegrees = graphUseDegrees,
+                    onToggleDegrees = { graphUseDegrees = !graphUseDegrees },
+                    launchRequest = pendingGraphReq,
+                    onConsumeLaunchRequest = { pendingGraphReq = null },
+                    savedGraphs = savedGraphs,
+                    isGuest = isGuest,
+                    onSaveGraph = onSaveGraph,
+                    onDeleteSavedGraph = onDeleteSavedGraph,
+                    onPromptSignIn = onPromptSignIn,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            CalcMode.EXPRESSION -> {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    ExpressionCalculatorSection(
+                        expression = expression,
+                        useDegrees = useDegrees,
+                        history = history,
+                        savedCalculations = savedCalculations,
+                        isGuest = isGuest,
+                        onExpressionChange = onExpressionChange,
+                        onToggleDegrees = onToggleDegrees,
+                        onEvaluateCommit = onEvaluateCommit,
+                        onClearHistory = onClearHistory,
+                        onSaveCalculation = onSaveCalculation,
+                        onDeleteSavedCalculation = onDeleteSavedCalculation,
+                        onPromptSignIn = onPromptSignIn,
+                        onPlotInGraph = { expr ->
+                            val clean = expr.trim().ifBlank { "sin(x)" }
+                            pendingGraphReq = GraphLaunchRequest(expression = clean)
+                            calcMode = CalcMode.GRAPH
+                        },
+                    )
+                }
+            }
+            CalcMode.SOLVER -> {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    FormulaSolverSection(
+                        activeSolver = activeSolver,
+                        onSelectSolver = { activeSolver = it },
+                    )
+                }
+            }
         }
     }
 }
@@ -155,11 +262,18 @@ private fun ExpressionCalculatorSection(
     expression: String,
     useDegrees: Boolean,
     history: List<CalcHistoryItem>,
+    savedCalculations: List<SavedCalculation>,
+    isGuest: Boolean,
     onExpressionChange: (String) -> Unit,
     onToggleDegrees: () -> Unit,
     onEvaluateCommit: (String) -> Result<String>,
     onClearHistory: () -> Unit,
+    onSaveCalculation: (String, String, Boolean, (Boolean) -> Unit) -> Unit,
+    onDeleteSavedCalculation: (String) -> Unit,
+    onPromptSignIn: () -> Unit,
+    onPlotInGraph: (String) -> Unit = {},
 ) {
+    val context = LocalContext.current
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val livePreview by remember(expression, useDegrees) {
@@ -195,22 +309,90 @@ private fun ExpressionCalculatorSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Surface(
-                        onClick = onToggleDegrees,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp),
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            onClick = onToggleDegrees,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
                         ) {
-                            Text(
-                                text = if (useDegrees) "DEG" else "RAD",
-                                fontFamily = JetBrainsMonoFamily,
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.labelMedium,
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                            ) {
+                                Text(
+                                    text = if (useDegrees) "DEG" else "RAD",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = { onPlotInGraph(expression) },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("calc_plot_graph_shortcut"),
+                            shape = RoundedCornerShape(10.dp),
+                            color = QuantumViolet.copy(alpha = 0.2f),
+                            border = BorderStroke(1.dp, QuantumViolet.copy(alpha = 0.55f)),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ShowChart,
+                                    contentDescription = "Plot equation graph",
+                                    tint = QuantumViolet,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "Plot",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = QuantumViolet,
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = {
+                                if (isGuest) {
+                                    onPromptSignIn()
+                                } else if (expression.isNotBlank() && livePreview.isNotBlank()) {
+                                    onSaveCalculation(expression, livePreview, useDegrees) { ok ->
+                                        if (ok) {
+                                            Toast.makeText(context, "Equation saved to cloud", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                } else {
+                                    errorMsg = "Enter a valid equation to save"
+                                }
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("calc_save_cloud_button"),
+                            shape = RoundedCornerShape(10.dp),
+                            color = AuroraEmerald.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, AuroraEmerald.copy(alpha = 0.55f)),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.BookmarkAdd,
+                                    contentDescription = "Save equation to cloud",
+                                    tint = AuroraEmerald,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "Save",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = AuroraEmerald,
+                                )
+                            }
                         }
                     }
                     IconButton(
@@ -420,24 +602,124 @@ private fun ExpressionCalculatorSection(
                     border = BorderStroke(1.dp, ObservatoryOutline),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = item.expression,
-                            fontFamily = JetBrainsMonoFamily,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "= ${item.result}",
-                            fontFamily = JetBrainsMonoFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            color = AuroraEmerald,
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.expression,
+                                fontFamily = JetBrainsMonoFamily,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "= ${item.result}",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AuroraEmerald,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                if (isGuest) {
+                                    onPromptSignIn()
+                                } else {
+                                    onSaveCalculation(item.expression, item.result, useDegrees) { ok ->
+                                        if (ok) Toast.makeText(context, "Saved to cloud", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.BookmarkAdd,
+                                contentDescription = "Save calculation to cloud",
+                                tint = AuroraEmerald,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Saved Cloud Equations (Firestore)
+        if (!isGuest) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = AuroraEmerald, modifier = Modifier.size(16.dp))
+                Text(
+                    text = "SAVED EQUATIONS · CLOUD (${savedCalculations.size})",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = AuroraEmerald,
+                )
+            }
+            if (savedCalculations.isEmpty()) {
+                Text(
+                    text = "Tap Save on any calculation to store it in Firebase Firestore for review later.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                savedCalculations.forEach { calc ->
+                    Surface(
+                        onClick = { onExpressionChange(calc.expression) },
+                        modifier = Modifier.fillMaxWidth().testTag("saved_calc_item"),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, AuroraEmerald.copy(alpha = 0.35f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = calc.expression,
+                                    fontFamily = JetBrainsMonoFamily,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "= ${calc.result}  ·  ${if (calc.useDegrees) "DEG" else "RAD"}",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AuroraEmerald,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(
+                                onClick = { onPlotInGraph(calc.expression) },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.ShowChart,
+                                    contentDescription = "Plot saved equation",
+                                    tint = QuantumViolet,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { onDeleteSavedCalculation(calc.id) },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Delete saved equation",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }

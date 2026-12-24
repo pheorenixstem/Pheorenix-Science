@@ -59,6 +59,36 @@ data class UserBookmark(
     @ServerTimestamp val createdAt: Timestamp? = null,
 )
 
+@Keep
+@IgnoreExtraProperties
+data class SavedCalculation(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val expression: String = "",
+    val result: String = "",
+    val useDegrees: Boolean = false,
+    val title: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class SavedGraph(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val title: String = "",
+    val equations: List<String> = emptyList(),
+    val xMin: Double = -8.0,
+    val xMax: Double = 8.0,
+    val yMin: Double = -5.5,
+    val yMax: Double = 5.5,
+    val paramA: Double = 1.5,
+    val paramB: Double = 2.0,
+    val paramK: Double = 0.25,
+    val useDegrees: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+)
+
 sealed interface ProfileUiState {
     data object Loading : ProfileUiState
     data class Success(val profile: UserProfile) : ProfileUiState
